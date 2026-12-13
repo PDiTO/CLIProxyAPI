@@ -143,8 +143,8 @@ func (m *Manager) RoutingStatusForPool(ctx context.Context, provider, model, poo
 		if authPriority(a) != authPriority(b) {
 			return authPriority(a) > authPriority(b)
 		}
-		if provider == "codex" && cliproxyexecutor.DownstreamWebsocket(ctx) && authWebsocketsEnabled(a) != authWebsocketsEnabled(b) {
-			return authWebsocketsEnabled(a)
+		if provider == "codex" && cliproxyexecutor.DownstreamWebsocket(ctx) && AuthWebsocketsEnabled(a) != AuthWebsocketsEnabled(b) {
+			return AuthWebsocketsEnabled(a)
 		}
 		wa := status.Accounts[byID[a.ID]].Window
 		wb := status.Accounts[byID[b.ID]].Window

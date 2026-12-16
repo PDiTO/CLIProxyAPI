@@ -15,7 +15,7 @@ func useCodexOverrideTestCatalogs(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
 		ApplyCodexModelOverrides(nil, false)
-		if errLoad := loadModelsFromBytes(embeddedModelsJSON, "embed"); errLoad != nil {
+		if _, errLoad := publishCatalogBytes(embeddedModelsJSON); errLoad != nil {
 			t.Errorf("restore models catalog: %v", errLoad)
 		}
 		if _, errLoad := loadCodexClientModelsFromBytes(embeddedCodexClientModelsJSON, "embed"); errLoad != nil {

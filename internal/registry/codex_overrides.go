@@ -5,13 +5,14 @@ package registry
 // part of an override steps aside as soon as the upstream catalog provides it.
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/MoeForge/moego/ojson"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/modelcatalog"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -52,9 +53,44 @@ type CodexModelOverrideStatus struct {
 	State           CodexModelOverrideState `json:"state"`
 }
 
+// Protected by modelsCatalogStore.mu so reloads always use the latest validated source.
 var codexOverrideStore struct {
-	sync.RWMutex
-	entries []CodexModelOverride
+	entries  []CodexModelOverride
+	upstream []byte
+	client   modelcatalog.CodexClientModels
+}
+
+func setCodexOverrideSourceLocked(data []byte, client modelcatalog.CodexClientModels) bool {
+	codexOverrideStore.upstream = bytes.Clone(data)
+	codexOverrideStore.client = client
+	return publishCodexOverridesLocked()
+}
+
+func publishCodexOverridesLocked() bool {
+	source := &codexOverrideStore
+	effective, _ := applyCodexClientOverrides(source.upstream, source.entries)
+	client := source.client
+	if !bytes.Equal(effective, source.upstream) {
+		parsed, err := modelcatalog.ParseCodexClientModels(effective)
+		if err != nil {
+			log.WithError(err).Warn("codex model overrides produced an invalid client catalog; serving the upstream catalog")
+			effective = source.upstream
+		} else {
+			client = parsed
+		}
+	}
+	previous := modelsCatalogStore.codex
+	if modelsCatalogStore.publishCodexClientModelsLocked(effective, client) {
+		return true
+	}
+	// Clones are added at lookup time, outside the stored plans checked above.
+	for _, entry := range source.entries {
+		if previous.SupportsConfigurationUpdate(entry.ID) != client.SupportsConfigurationUpdate(entry.ID) &&
+			codexRegistryOverrideState(modelsCatalogStore.data, entry) == CodexOverrideActive {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateCodexModelOverrides rejects entries that cannot describe an override.
@@ -100,17 +136,14 @@ func ApplyCodexModelOverrides(entries []CodexModelOverride, home bool) {
 	}
 	normalized := normalizeCodexModelOverrides(entries)
 
-	codexOverrideStore.Lock()
+	modelsCatalogStore.mu.Lock()
 	if reflect.DeepEqual(codexOverrideStore.entries, normalized) {
-		codexOverrideStore.Unlock()
+		modelsCatalogStore.mu.Unlock()
 		return
 	}
 	codexOverrideStore.entries = normalized
-	codexOverrideStore.Unlock()
-
-	codexClientCatalogStore.mu.Lock()
-	publishCodexClientModelsLocked()
-	codexClientCatalogStore.mu.Unlock()
+	publishCodexOverridesLocked()
+	modelsCatalogStore.mu.Unlock()
 
 	for _, status := range EvaluateCodexModelOverrides(normalized, false) {
 		if status.State.Model == CodexOverrideInactive || status.State.Catalog == CodexOverrideInactive {
@@ -156,8 +189,8 @@ func normalizeCodexModelOverrides(entries []CodexModelOverride) []CodexModelOver
 }
 
 func currentCodexModelOverrides() []CodexModelOverride {
-	codexOverrideStore.RLock()
-	defer codexOverrideStore.RUnlock()
+	modelsCatalogStore.mu.RLock()
+	defer modelsCatalogStore.mu.RUnlock()
 	return codexOverrideStore.entries
 }
 
@@ -165,9 +198,9 @@ func currentCodexModelOverrides() []CodexModelOverride {
 // upstream catalogs, whether or not the entries are active.
 func EvaluateCodexModelOverrides(entries []CodexModelOverride, home bool) []CodexModelOverrideStatus {
 	normalized := normalizeCodexModelOverrides(entries)
-	codexClientCatalogStore.mu.RLock()
-	upstream := codexClientCatalogStore.upstream
-	codexClientCatalogStore.mu.RUnlock()
+	modelsCatalogStore.mu.RLock()
+	upstream := codexOverrideStore.upstream
+	modelsCatalogStore.mu.RUnlock()
 	_, clientStates := applyCodexClientOverrides(upstream, normalized)
 	data := getModels()
 
@@ -252,6 +285,9 @@ func withCodexModelOverrides(data *staticModelsJSON, list []*ModelInfo) []*Model
 		}
 		clone := cloneModelInfo(like)
 		clone.ID = entry.ID
+		modelsCatalogStore.mu.RLock()
+		clone.SupportConfigurationUpdate = modelsCatalogStore.codex.SupportsConfigurationUpdate(entry.ID)
+		modelsCatalogStore.mu.RUnlock()
 		clone.DisplayName = entry.DisplayName
 		if clone.DisplayName == "" {
 			clone.DisplayName = deriveCodexDisplayName(entry.ID, " ")

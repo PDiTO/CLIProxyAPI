@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -214,11 +215,14 @@ func BuildConfigChangeDetails(oldCfg, newCfg *config.Config) []string {
 	if strings.TrimSpace(oldCfg.Codex.StreamBootstrapTimeout) != strings.TrimSpace(newCfg.Codex.StreamBootstrapTimeout) {
 		changes = append(changes, fmt.Sprintf("codex.stream-bootstrap-timeout: %s -> %s", strings.TrimSpace(oldCfg.Codex.StreamBootstrapTimeout), strings.TrimSpace(newCfg.Codex.StreamBootstrapTimeout)))
 	}
+	changes = appendCatalogProvidersChange(changes, oldCfg.Client.Codex.CatalogProviders, newCfg.Client.Codex.CatalogProviders)
 	if oldCfg.Client.Codex.OptimizeMultiAgentV2 != newCfg.Client.Codex.OptimizeMultiAgentV2 {
 		changes = append(changes, fmt.Sprintf("client.codex.optimize-multi-agent-v2: %t -> %t", oldCfg.Client.Codex.OptimizeMultiAgentV2, newCfg.Client.Codex.OptimizeMultiAgentV2))
 	}
-	if strings.TrimSpace(oldCfg.Client.Codex.CatalogProviders) != strings.TrimSpace(newCfg.Client.Codex.CatalogProviders) {
-		changes = append(changes, fmt.Sprintf("client.codex.catalog-providers: %q -> %q", strings.TrimSpace(oldCfg.Client.Codex.CatalogProviders), strings.TrimSpace(newCfg.Client.Codex.CatalogProviders)))
+	oldCodexExtraUAs := config.NormalizeCodexExtraUserAgents(oldCfg.Client.Codex.ExtraUserAgents)
+	newCodexExtraUAs := config.NormalizeCodexExtraUserAgents(newCfg.Client.Codex.ExtraUserAgents)
+	if !slices.Equal(oldCodexExtraUAs, newCodexExtraUAs) {
+		changes = append(changes, fmt.Sprintf("client.codex.extra-user-agents: %v -> %v", oldCodexExtraUAs, newCodexExtraUAs))
 	}
 	if oldCfg.Client.Codex.WebSearchResultCache.Enabled != newCfg.Client.Codex.WebSearchResultCache.Enabled {
 		changes = append(changes, fmt.Sprintf("client.codex.web-search-result-cache.enabled: %t -> %t", oldCfg.Client.Codex.WebSearchResultCache.Enabled, newCfg.Client.Codex.WebSearchResultCache.Enabled))

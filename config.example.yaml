@@ -19,16 +19,6 @@ models:
   catalog: ""
   codex-catalog: ""
   devin-catalog: ""
-  # Fork-only: temporary Codex (ChatGPT account) overrides for models or speed
-  # tiers the upstream catalogs do not list yet. Upstream always wins: each part
-  # steps aside once the catalog provides it. Not applied in Home mode.
-  # See docs/fork-codex-model-overrides.md.
-  # codex-overrides:
-  #   - id: gpt-6.3-sol            # model upstream does not list yet
-  #     like: gpt-6.2-sol          # clone limits, thinking levels and Codex client template
-  #     display-name: "GPT 6.3 Sol" # optional
-  #   - id: gpt-6.2-astra          # existing model missing a speed tier
-  #     add-service-tiers: [ultrafast]
 
 # Listener, TLS, network discovery, and server operation.
 server:
@@ -463,10 +453,11 @@ client:
     # Default false. Applies to both OAuth and API-key credentials across providers.
     # Legacy provider paths migrate here; this path wins conflicts, including explicit false.
     optimize-multi-agent-v2: false
-    # Limit the model catalog Codex clients fetch (/v1/models?client_version=...) to models
-    # served by at least one comma-separated provider, e.g. "codex" for ChatGPT accounts only.
-    # Requests are routed as before. Default (empty) lists every available model.
-    # catalog-providers: "codex"
+    # Additional client User-Agent identifiers (case-insensitive product prefixes, e.g. "orca_desktop"
+    # or "orca_desktop/") recognized as Codex clients on top of the built-in Codex client User-Agents.
+    # Built-in Codex client User-Agents are always recognized regardless of this setting.
+    # extra-user-agents:
+    #   - "orca_desktop"
     # Cache upstream web search results per session so replayed Codex web_search_call items
     # that omit results still retain search results in later turns.
     web-search-result-cache:
@@ -1456,6 +1447,10 @@ oauth:
 
 # Image and video behavior.
 multimedia:
+  # Experimental: stage MP4 files in memory for Codex OAuth video reads.
+  # Requires authenticated callers. See docs/codex-video.md before enabling.
+  codex-video: false
+
   # disable-image-generation supports: false (default), true, "chat", or "passthrough".
   # - true: disable image_generation everywhere (also returns 404 for /v1/images/generations and /v1/images/edits).
   # - "chat": disable image_generation injection on non-images endpoints, but keep /v1/images/generations and /v1/images/edits enabled.

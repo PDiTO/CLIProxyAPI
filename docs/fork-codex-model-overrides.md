@@ -60,6 +60,19 @@ client catalog, which bumps its revision so cached templates rebuild, and
 re-registers models for Codex auths. Overrides do not apply in Home mode, which
 serves its own catalogs.
 
+## Filter the Codex client catalog
+
+Set `client.codex.catalog-providers` to a comma-separated list of providers.
+The Codex client catalog at `/v1/models?client_version=...` then lists models
+served by at least one of those providers. An empty list shows all available
+models. The filter leaves request routing unchanged.
+
+```yaml
+client:
+  codex:
+    catalog-providers: "codex" # ChatGPT accounts only
+```
+
 ## Management API
 
 `GET /v8/management/codex-model-overrides` lists each entry with its state:

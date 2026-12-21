@@ -150,7 +150,8 @@ sort as the backend's actual selection.
 
 ## Offline candidate validation and restart safety
 
-Stock upstream has no equivalent checker. This fork supports both Go flag forms:
+The fork adds a capabilities query and uses upstream's read-only config checker.
+Both commands accept single or double dashes.
 
 ```sh
 ./cli-proxy-api --capabilities
@@ -161,10 +162,11 @@ Capabilities are one JSON line with `schema_version: 1`, `config_check: true`,
 `routing_status_path`, `routing_strategies`, `version`, `commit` and
 `safe_drain: true`, `drain_schema_version: 1` and
 `drain_status_path: /v8/management/server/drain`. The checker parses v8 and legacy configs, rejects unknown
-routing strategies and returns `{"valid":true}` or a nonzero exit code. It never
+routing strategies and emits a JSON report with a `valid` field. Invalid configs
+produce a nonzero exit code. The checker never
 starts a listener, bootstraps plugins, loads `.env`, reads auth files, acquires or
 refreshes credentials, or rewrites config. Errors omit config contents.
-It validates local parsing and supported strategy, not upstream availability.
+It checks local settings, including routing and TLS, without contacting providers.
 
 Stage and checksum the candidate first, verify these capabilities, then validate
 the proposed config with that candidate before replacing the installed binary or

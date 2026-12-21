@@ -206,7 +206,8 @@ proven flushed and maintenance defers.
    protocol. Clients must reconnect and resend full conversation history.
    Sessions awaiting tool results remain busy, and their continuations can
    finish. Duplex steering stays busy until its execution returns. Restart
-   readiness follows socket and upstream execution-session cleanup.
+   readiness follows socket and upstream execution-session cleanup, and the
+   session's request log.
 4. When `ready`, atomically select the candidate in the supervisor's launch path,
    then POST the same owner body to `/v8/management/server/drain/stop`. The proxy
    rechecks ownership, lease, readiness and detached-work blockers under its admission lock and commits

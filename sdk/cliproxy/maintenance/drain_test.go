@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 const owner = "0123456789abcdef0123456789abcdef"
@@ -98,7 +100,11 @@ func TestRequestMustReturnAndFinishFlushing(t *testing.T) {
 
 func TestManagedSessionPendingToolsAndCleanupBlockStop(t *testing.T) {
 	d := New()
-	ticket, _ := d.admit(httptest.NewRequest("GET", "/v1/responses", nil))
+	conn, other := net.Pipe()
+	defer other.Close()
+	req := httptest.NewRequest("GET", "/v1/responses", nil)
+	ticket, _ := d.admit(req.WithContext(d.ConnContext(context.Background(), conn)))
+	ticket.hijacked = true
 	session := ManageWebsocket(context.WithValue(context.Background(), requestKey, ticket))
 	toolSignal := session.Waiting(true)
 	begin(t, d)
@@ -125,10 +131,67 @@ func TestManagedSessionPendingToolsAndCleanupBlockStop(t *testing.T) {
 	if d.CommitStop(d.Status().InstanceID, owner, nil) {
 		t.Fatal("ready before upstream cleanup")
 	}
+	_ = (&hijackedConn{Conn: conn, ticket: ticket}).Close()
 	session.Close()
 	ticket.finish()
 	if !d.Status().Ready {
 		t.Fatal(d.Status())
+	}
+}
+
+// The request log is written by middleware after the WebSocket handler returns.
+func TestManagedSessionBlocksStopUntilItsRequestReturns(t *testing.T) {
+	d := New()
+	open, end := make(chan struct{}), make(chan struct{})
+	handlerDone, logged := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	finishLog := func() { once.Do(func() { close(logged) }) }
+	socket := func(w http.ResponseWriter, r *http.Request) {
+		upgrader := websocket.Upgrader{}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		session := ManageWebsocket(r.Context())
+		defer session.Close()
+		defer func() { _ = conn.Close() }()
+		session.Waiting(false)
+		close(open)
+		<-end
+	}
+	ts := httptest.NewUnstartedServer(d.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		socket(w, r)
+		close(handlerDone)
+		<-logged
+	}), nil))
+	ts.Config.ConnContext, ts.Config.ConnState = d.ConnContext, d.ConnState
+	ts.Start()
+	defer ts.Close()
+	defer finishLog()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	<-open
+	// An open session is reported once, so an idle one does not look like a busy request.
+	if s := d.Status(); s.ActiveRequests != 0 || s.WebsocketSessions != 1 || s.ActiveWebsocketTurns != 0 {
+		t.Fatal(s)
+	}
+	begin(t, d)
+	close(end)
+	<-handlerDone
+	if s := d.Status(); s.Ready || s.WebsocketSessions != 0 || s.ActiveRequests != 1 {
+		t.Fatal("ready before the request log was written", s)
+	}
+	if d.CommitStop(d.Status().InstanceID, owner, nil) {
+		t.Fatal("stopped before the request log was written")
+	}
+	finishLog()
+	for deadline := time.Now().Add(5 * time.Second); !d.Status().Ready; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("session still blocks after its request returned", d.Status())
+		}
 	}
 }
 

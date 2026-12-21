@@ -250,7 +250,7 @@ func TestDrainResponsesWebsocket(t *testing.T) {
 			// Cleanup includes asynchronous socket readers. Wait on a condition, not a
 			// timing assertion, before allowing TempDir to remove request log folders.
 			deadline := time.After(5 * time.Second)
-			for s.drain.Status().WebsocketSessions != 0 {
+			for !s.drain.Status().Ready {
 				select {
 				case <-deadline:
 					t.Fatal("WebSocket cleanup did not finish")
@@ -258,9 +258,6 @@ func TestDrainResponsesWebsocket(t *testing.T) {
 				}
 				// Management polling also gives the handler goroutine execution time.
 				drainCall(t, ts, "GET", drainPath, "", "")
-			}
-			if !s.drain.Status().Ready {
-				t.Fatal(s.drain.Status())
 			}
 		})
 	}

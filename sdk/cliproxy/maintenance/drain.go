@@ -103,7 +103,7 @@ func (d *Controller) releaseLocked() {
 func (d *Controller) statusLocked() Status {
 	d.expireLocked()
 	s := Status{SchemaVersion: 1, InstanceID: d.instance, Draining: d.owner != "", Stopping: d.stopping,
-		ActiveRequests: len(d.requests), WebsocketSessions: len(d.sessions)}
+		ActiveRequests: len(d.requests) - len(d.sessions), WebsocketSessions: len(d.sessions)}
 	// Completed H2 requests coalesce into a single conservative barrier per
 	// connection. Missing connection metadata also needs only one sticky barrier.
 	for _, conn := range d.connections {
@@ -301,7 +301,8 @@ func (d *Controller) Wrap(next http.Handler, exempt func(*http.Request) bool) ht
 	})
 }
 
-// ManageWebsocket atomically converts its upgrade request to a managed session.
+// ManageWebsocket reports its upgrade request as a managed session. The request
+// stays admitted, since its log is written after the handler closes the session.
 // Unknown WebSockets stay counted until both handler exit and socket Close.
 func ManageWebsocket(ctx context.Context) *Session {
 	ticket, _ := ctx.Value(requestKey).(*request)
@@ -313,7 +314,6 @@ func ManageWebsocket(ctx context.Context) *Session {
 	defer d.mu.Unlock()
 	session := &Session{controller: d, busy: true}
 	d.sessions[session] = struct{}{}
-	d.dropLocked(ticket)
 	return session
 }
 
